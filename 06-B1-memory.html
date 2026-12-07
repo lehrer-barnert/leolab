@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Übergangs-Memory – 6. Struktur-Eigenschafts-Beziehung Blau 1</title>
+<style>
+  :root { --gruen:#669900; --blau:#000099; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Calibri, Carlito, Arial, sans-serif; background:#f4f7ef; color:#222; }
+  header { background:var(--gruen); color:#fff; padding:12px 16px; }
+  header h1 { margin:0; font-size:1.3rem; }
+  header p { margin:4px 0 0; font-size:.95rem; }
+  main { max-width:980px; margin:0 auto; padding:16px; }
+  .info { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-bottom:12px; }
+  .info span { background:#fff; border:2px solid var(--gruen); border-radius:8px; padding:6px 12px; font-size:1.05rem; }
+  button { font:inherit; font-size:1.05rem; padding:8px 16px; border-radius:8px; border:2px solid var(--blau); background:#fff; color:var(--blau); cursor:pointer; }
+  button:focus-visible, .karte:focus-visible { outline:4px solid #ffb000; outline-offset:2px; }
+  #feld { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:10px; }
+  .karte { min-height:120px; border-radius:10px; border:2px solid #999; background:var(--blau); color:#fff; font-size:1.1rem; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:8px; cursor:pointer; }
+  .karte .emoji { font-size:2.2rem; line-height:1.2; }
+  .karte.offen { background:#fff; color:#222; }
+  .karte.bild.offen { background:#ddeeff; }
+  .karte.gefunden { background:#d9ead3; border-color:var(--gruen); color:#222; cursor:default; }
+  #meldung { min-height:1.6em; font-size:1.15rem; margin:12px 0; font-weight:bold; color:var(--blau); }
+  .regeln { background:#fff; border-left:6px solid var(--gruen); padding:8px 12px; margin-bottom:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Übergangs-Memory</h1>
+  <p>6. Struktur-Eigenschafts-Beziehung – Blau 1 · LEOLAB – Offenes Labor</p>
+</header>
+<main>
+  <div class="regeln">
+    <strong>So geht's:</strong> Deckt immer zwei Karten auf. Ein <strong>Bild</strong> (hellblau) und der passende
+    <strong>Übergang</strong> (weiß) sind ein Paar. Zu zweit: Wer ein Paar findet, darf noch einmal.
+  </div>
+  <div class="info">
+    <span id="spieler">Am Zug: Spieler 1</span>
+    <span id="punkte">Spieler 1: 0 · Spieler 2: 0</span>
+    <button id="neu" type="button">Neues Spiel</button>
+    <button id="modus" type="button">Allein spielen</button>
+  </div>
+  <div id="meldung" aria-live="polite"></div>
+  <div id="feld" role="grid" aria-label="Memory-Karten"></div>
+</main>
+<script>
+const PAARE = [
+  ['🧊☀️','Eis schmilzt in der Sonne','Schmelzen'],
+  ['🧈🍳','Butter in der heißen Pfanne','Schmelzen'],
+  ['⛄','Schneemann wird kleiner','Schmelzen'],
+  ['💧☀️','Pfütze trocknet','Verdampfen'],
+  ['👕','Wäsche trocknet','Verdampfen'],
+  ['🍲','Wasser kocht im Topf','Verdampfen'],
+  ['🪞','Spiegel beschlägt beim Duschen','Kondensieren'],
+  ['🌿','Tau auf der Wiese am Morgen','Kondensieren'],
+  ['🍾','Kalte Flasche wird außen nass','Kondensieren'],
+  ['🏠','Eiszapfen am Dach','Erstarren'],
+  ['❄️','Wasser im Eisfach','Erstarren'],
+  ['🏞️','Der See friert zu','Erstarren'],
+];
+// Für ein Spiel werden 8 Paare zufällig gewählt (16 Karten)
+const ANZAHL = 8;
+let karten = [], offen = [], sperre = false, spieler = 0, punkte = [0,0], zuZweit = true, gefunden = 0, zuege = 0;
+const feld = document.getElementById('feld'), meldung = document.getElementById('meldung');
+
+function mischen(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+
+function neuesSpiel(){
+  const auswahl = mischen(PAARE.slice()).slice(0, ANZAHL);
+  karten = [];
+  auswahl.forEach((p, i) => {
+    karten.push({id:i, typ:'bild', emoji:p[0], text:p[1], uebergang:p[2]});
+    karten.push({id:i, typ:'begriff', text:p[2], uebergang:p[2]});
+  });
+  mischen(karten);
+  offen = []; sperre = false; spieler = 0; punkte = [0,0]; gefunden = 0; zuege = 0;
+  meldung.textContent = '';
+  zeichnen(); anzeige();
+}
+
+function zeichnen(){
+  feld.innerHTML = '';
+  karten.forEach((k, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'karte ' + k.typ;
+    b.dataset.i = i;
+    b.setAttribute('aria-label', 'Karte ' + (i+1) + ', verdeckt');
+    b.addEventListener('click', () => aufdecken(i));
+    feld.appendChild(b);
+  });
+}
+
+function inhalt(b, k){
+  b.innerHTML = k.typ === 'bild' ? '<span class="emoji" aria-hidden="true">' + k.emoji + '</span><span>' + k.text + '</span>' : '<strong>' + k.text + '</strong>';
+  b.setAttribute('aria-label', (k.typ === 'bild' ? 'Bild: ' : 'Übergang: ') + k.text);
+}
+
+function aufdecken(i){
+  const k = karten[i], b = feld.children[i];
+  if (sperre || k.weg || offen.includes(i)) return;
+  b.classList.add('offen'); inhalt(b, k); offen.push(i);
+  if (offen.length < 2) return;
+  zuege++;
+  const [a, c] = offen.map(x => karten[x]);
+  const paar = a.typ !== c.typ && a.uebergang === c.uebergang;
+  if (paar) {
+    offen.forEach(x => { karten[x].weg = true; feld.children[x].classList.add('gefunden'); });
+    punkte[spieler]++; gefunden++;
+    const bild = a.typ === 'bild' ? a : c;
+    meldung.textContent = 'Richtig! „' + bild.text + '“ ist ' + bild.uebergang + '.';
+    offen = []; anzeige();
+    if (gefunden === ANZAHL) ende();
+  } else {
+    meldung.textContent = a.typ === c.typ ? 'Zwei gleiche Kartenarten. Nimm ein Bild und einen Übergang.' : 'Passt nicht. Merk dir die Karten!';
+    sperre = true;
+    setTimeout(() => {
+      offen.forEach(x => { const bb = feld.children[x]; bb.classList.remove('offen'); bb.innerHTML = ''; bb.setAttribute('aria-label', 'Karte ' + (x+1) + ', verdeckt'); });
+      offen = []; sperre = false;
+      if (zuZweit) spieler = 1 - spieler;
+      anzeige();
+    }, 1600);
+  }
+}
+
+function anzeige(){
+  document.getElementById('spieler').textContent = zuZweit ? 'Am Zug: Spieler ' + (spieler+1) : 'Züge: ' + zuege;
+  document.getElementById('punkte').textContent = zuZweit ? 'Spieler 1: ' + punkte[0] + ' · Spieler 2: ' + punkte[1] : 'Gefundene Paare: ' + gefunden + ' von ' + ANZAHL;
+}
+
+function ende(){
+  if (!zuZweit) meldung.textContent = 'Geschafft! Alle Paare in ' + zuege + ' Zügen gefunden.';
+  else if (punkte[0] === punkte[1]) meldung.textContent = 'Unentschieden! Beide haben ' + punkte[0] + ' Paare.';
+  else meldung.textContent = 'Spieler ' + (punkte[0] > punkte[1] ? 1 : 2) + ' gewinnt mit ' + Math.max(...punkte) + ' Paaren!';
+}
+
+document.getElementById('neu').addEventListener('click', neuesSpiel);
+document.getElementById('modus').addEventListener('click', e => {
+  zuZweit = !zuZweit; e.target.textContent = zuZweit ? 'Allein spielen' : 'Zu zweit spielen'; neuesSpiel();
+});
+neuesSpiel();
+</script>
+</body>
+</html>
